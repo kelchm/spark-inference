@@ -39,6 +39,7 @@ def main():
     parser.add_argument('--commit', help='recipe commit on main that published the image (default: the latest one '
                         "that changed the lane's recipe)")
     parser.add_argument('--changes', help='what changed since the previous release (default: those commit subjects)')
+    parser.add_argument('--date', help="release date override as YYYY.MM.DD (default: today's UTC date)")
     args = parser.parse_args()
     lane, recipe_path = args.lane, f'recipes/{args.lane}'
     git('fetch', '-q', 'origin', 'main')
@@ -59,7 +60,16 @@ def main():
                                     f':(exclude){recipe_path}/releases').splitlines()) or 'No recipe changes; republished.'
         else:
             changes = 'First release of this lane.'
-    name = f"{lane}-{datetime.now(timezone.utc):%Y.%m.%d}"
+    if args.date:
+        try:
+            date_str = datetime.strptime(args.date, '%Y.%m.%d').strftime('%Y.%m.%d')
+        except ValueError:
+            sys.exit(f'--date must be YYYY.MM.DD, got {args.date!r}')
+        if date_str != args.date:
+            sys.exit(f'--date must be zero-padded YYYY.MM.DD, got {args.date!r}')
+    else:
+        date_str = f'{datetime.now(timezone.utc):%Y.%m.%d}'
+    name = f'{lane}-{date_str}'
     n = 1
     while (releases / f'{name}{"" if n == 1 else f".{n}"}.json').exists():
         n += 1

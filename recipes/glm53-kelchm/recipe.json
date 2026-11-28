@@ -4,7 +4,7 @@
   "engine": {
     "repository": "kelchm/TensorFold",
     "branch": "deploy/glm53-kelchm",
-    "commit": "2fddd9855f1820cee71179b062bc7457a7ef2605",
+    "commit": "9562390df916412119ada7d8dab61645dbf6c408",
     "upstream": "ashhart/TensorFold@a681f00387a0c3eb6d24789cd196f10e015fe853"
   },
   "carries": [
@@ -173,6 +173,18 @@
     },
     {
       "subject": "glm: key marks disk blocks on executed starts and enforce strict TF_GLM_REQUEST_STARTS validation"
+    },
+    {
+      "subject": "glm: support TF_GLM_KV_LIVE_HALF=1 alongside --learn-conversations"
+    },
+    {
+      "subject": "core: add opt-in imprint write cadence (TF_LEARN_MIN_TOKENS, TF_LEARN_MIN_NEW_TOKENS, TF_LEARN_MIN_TURNS)"
+    },
+    {
+      "subject": "glm cuda: port TF_EXL3_PROMPT_TILE=128 (composing with pc) and TF_GLM_MM_WIDE"
+    },
+    {
+      "subject": "glm: compact snapshots by trimming verify scratch and dead index ring history"
     }
   ],
   "build": {

@@ -373,7 +373,7 @@ def _validate_mounts(
                 raise ValueError(f"GLM_LEARN_DIR must be a dedicated subdirectory under GLM_LEARN_ROOT {learn_root}")
         learn_gib = _int_env(env, "GLM_LEARN_GIB", 64, minimum=1, maximum=1024)
         learn_min_free_gib = _int_env(env, "GLM_LEARN_MIN_FREE_GIB", 50, minimum=1, maximum=1024)
-        learn_daily_gib = _int_env(env, "GLM_LEARN_DAILY_GIB", 128, minimum=1, maximum=4096)
+        learn_daily_gib = _int_env(env, "GLM_LEARN_DAILY_GIB", 128, minimum=0, maximum=4096)
         if verify_mounts:
             # Also apply /, HF_HOME, and FORBIDDEN_LEARN_NAMES checks to the resolved target path so a symlinked
             # ancestor cannot redirect persistence even when GLM_LEARN_ROOT is unset.
@@ -575,9 +575,9 @@ def build_launch_spec(
             raise ValueError(
                 "TF_KV_SHARE>0 is incompatible with --learn-conversations (GLM_LEARN_ENABLED=1)"
             )
-        if (env.get("TF_GLM_REQUEST_STARTS") or "").strip() == "1":
+        if (env.get("TF_GLM_REQUEST_STARTS") or "").strip() in ("1", "marks"):
             raise ValueError(
-                "TF_KV_SHARE>0 is incompatible with TF_GLM_REQUEST_STARTS=1"
+                "TF_KV_SHARE>0 is incompatible with TF_GLM_REQUEST_STARTS"
             )
 
     reasoning_effort = (env.get("REASONING_EFFORT") or "xhigh").strip().lower()

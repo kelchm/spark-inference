@@ -240,6 +240,50 @@ class ContractTest(unittest.TestCase):
         idx2 = spec_extra.argv.index("--vision-video-tokens")
         self.assertEqual(spec_extra.argv[idx2 + 1], "64")
 
+    def test_kv_live_half_cadence_and_prefill_knobs_pass_through(self):
+        env = _base_env(self.tmp, rank="0")
+        env.update(
+            GLM_LEARN_ENABLED="1",
+            PARALLEL="8",
+            PROMPT_CACHE_GIB="16",
+            GLM_LEARN_DAILY_GIB="64",
+            TF_GLM_KV_LIVE_HALF="1",
+            TF_LEARN_MIN_TOKENS="2048",
+            TF_LEARN_MIN_NEW_TOKENS="1024",
+            TF_LEARN_MIN_TURNS="4",
+            TF_EXL3_PROMPT_GU="pc",
+            TF_EXL3_PROMPT_TILE="128",
+            TF_GLM_MM_WIDE="1",
+            TF_GLM_REQUEST_STARTS="marks",
+        )
+        spec = contract.build_launch_spec(env, sysfs_ib_dir=self.sysfs)
+        self.assertIn("--learn-conversations", spec.argv)
+        self.assertEqual(spec.argv[spec.argv.index("--parallel") + 1], "8")
+        self.assertEqual(spec.argv[spec.argv.index("--prompt-cache-gib") + 1], "16")
+        self.assertEqual(spec.argv[spec.argv.index("--learn-daily-gib") + 1], "64")
+        for key, want in (
+            ("TF_GLM_KV_LIVE_HALF", "1"),
+            ("TF_LEARN_MIN_TOKENS", "2048"),
+            ("TF_LEARN_MIN_NEW_TOKENS", "1024"),
+            ("TF_LEARN_MIN_TURNS", "4"),
+            ("TF_EXL3_PROMPT_GU", "pc"),
+            ("TF_EXL3_PROMPT_TILE", "128"),
+            ("TF_GLM_MM_WIDE", "1"),
+            ("TF_GLM_REQUEST_STARTS", "marks"),
+        ):
+            self.assertEqual(spec.env[key], want)
+
+        # GLM_LEARN_DAILY_GIB=0 (disabling daily cap per TensorFold gib()) is also accepted.
+        spec_zero = contract.build_launch_spec(dict(env, GLM_LEARN_DAILY_GIB="0"), sysfs_ib_dir=self.sysfs)
+        self.assertEqual(spec_zero.argv[spec_zero.argv.index("--learn-daily-gib") + 1], "0")
+
+        # TF_KV_SHARE>0 remains incompatible with TF_GLM_REQUEST_STARTS=marks even when learn is disabled.
+        with self.assertRaisesRegex(ValueError, "TF_GLM_REQUEST_STARTS"):
+            contract.build_launch_spec(
+                dict(env, GLM_LEARN_ENABLED="0", TF_KV_SHARE="16", TF_GLM_REQUEST_STARTS="marks"),
+                sysfs_ib_dir=self.sysfs,
+            )
+
     def test_explicit_off_flags_comma_separated_api_keys_and_symlinked_learn_ancestor(self):
         # 1. THINKING_ENABLED=0 emits --no-thinking; PROMPT_CACHE_GIB=0 still emits --prompt-cache-gib 0
         env = _base_env(self.tmp, rank="0")
