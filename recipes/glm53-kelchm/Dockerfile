@@ -1,4 +1,4 @@
-# syntax=docker/dockerfile:1
+# syntax=docker/dockerfile:1@sha256:572cebbc2b15e6f84c077742952674889cb63cd5e9b80abdffcbe587b6f19183
 # Adapted from MiaAI-Lab/GLM-5.3-Flash-DGX-Sparks-1104 docker/Dockerfile (Apache-2.0; see NOTICE), by way of
 # recipes/glm53-mia/Dockerfile, which it follows step for step.
 # recipe.json supplies digest-pinned bases, the toolchain and the Spark CPU target; any ARM64 builder works.
