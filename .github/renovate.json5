@@ -1,0 +1,19 @@
+{
+  $schema: "https://docs.renovatebot.com/renovate-schema.json",
+  extends: ["config:recommended", "helpers:pinGitHubActionDigests", "docker:pinDigests"],
+  enabledManagers: ["github-actions", "mise", "dockerfile"],
+
+  // Lane promotion owns the engine, kit, CUDA images and toolchain in these files.
+  ignorePaths: ["recipes/*/recipe.json", "recipes/*/releases/**"],
+
+  schedule: ["before 6am on saturday"],
+  vulnerabilityAlerts: { enabled: true },
+  osvVulnerabilityAlerts: true,
+
+  packageRules: [
+    {
+      matchManagers: ["github-actions"],
+      groupName: "github-actions",
+    },
+  ],
+}
