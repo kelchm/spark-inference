@@ -13,6 +13,7 @@
   packageRules: [
     {
       matchManagers: ["github-actions"],
+      matchDepTypes: ["action"],
       groupName: "github-actions",
     },
   ],
