@@ -1,8 +1,10 @@
-# Adapted from MiaAI-Lab/GLM-5.3-Flash-DGX-Sparks-1104 docker/Dockerfile (Apache-2.0; see NOTICE).
+# Adapted from MiaAI-Lab/GLM-5.3-Flash-DGX-Sparks-1104 docker/Dockerfile (Apache-2.0; see NOTICE), which
+# MiaAI-Lab/GLM-5.3-Flash-1210-DGX-Spark's docker/Dockerfile keeps step for step apart from its video stage.
 # recipe.json supplies digest-pinned bases, the toolchain and the Spark CPU target; any ARM64 builder works.
 # Changes from the kit: the engine is a kelchm/TensorFold commit that already carries the kit's patches as commits, so
-# nothing is patched here; immutable base arguments; Python for SparkRun mods; no video stage (WITH_VIDEO is off in
-# the kit too); no execution of Spark CPU binaries during the build; OCI labels naming the engine and recipe commits.
+# nothing is patched here; immutable base arguments; Python for SparkRun mods and the runtime contract; no video stage;
+# no execution of Spark CPU binaries during the build; the shared runtime/ contract (spark.runtime.contract=v1) baked
+# in with this engine's launch defaults; OCI labels naming the engine and recipe commits.
 ARG BASE_IMAGE
 ARG RUNTIME_IMAGE
 
@@ -196,12 +198,25 @@ RUN shopt -s nullglob \
       name="${exe##*/}"; [[ "${name}" == tensorfold ]] && name=tensorfold-cuda; ln -s "${exe}" "/usr/local/bin/${name}"; \
     done \
  && test -x "${PREFIX}/native/bin/tensorfold-native"
+# Shared container runtime contract: PID-1 entrypoint (rank 0/1 + Rank-1 SIGTERM flush), MemGuard, and health probe.
+COPY runtime/ /opt/spark-inference/runtime/
+ENV PYTHONPATH=/opt/spark-inference
+# This engine's base (TensorFold 81de26f6) predates the --tp/--rank/--master flags and places ranks by TF_GLM_RANK and
+# TF_GLM_WORLD alone, so the entrypoint launches it in legacy style. Its GLM CUDA path has no conversation disk image,
+# so --learn-conversations stays off unless a deployment turns it on (and supplies GLM_LEARN_DIR).
+ENV TF_TP_LAUNCH_STYLE=legacy GLM_LEARN_ENABLED=0
+RUN printf '#!/bin/sh\nexec python3 -m runtime.entrypoint "$@"\n' > /usr/local/bin/tensorfold-entrypoint \
+ && printf '#!/bin/sh\nexec python3 -m runtime.health "$@"\n' > /usr/local/bin/tensorfold-health \
+ && chmod 0755 /usr/local/bin/tensorfold-entrypoint /usr/local/bin/tensorfold-health \
+ && /usr/local/bin/tensorfold-entrypoint --help > /dev/null \
+ && /usr/local/bin/tensorfold-health --help > /dev/null
 LABEL org.opencontainers.image.source="https://github.com/kelchm/spark-inference" \
       org.opencontainers.image.revision="${RECIPE_COMMIT}" \
       org.opencontainers.image.licenses="Apache-2.0" \
       org.opencontainers.image.description="TensorFold native engine for GLM-5.3-Flash on DGX Spark" \
       recipe.lane="${RECIPE_LANE}" \
       recipe.path="recipes/${RECIPE_LANE}/recipe.json" \
+      spark.runtime.contract="v1" \
       tf.repo="${TF_REPO}" \
       tf.ref="${TF_REF}" \
       tf.kit.repo="${KIT_REPO}" \
@@ -211,4 +226,4 @@ LABEL org.opencontainers.image.source="https://github.com/kelchm/spark-inference
       tf.sm="${SM}" \
       tf.zig="${ZIG_VERSION}"
 WORKDIR /workspace
-CMD ["tensorfold-native", "--help"]
+CMD ["/usr/local/bin/tensorfold-entrypoint"]
