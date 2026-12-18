@@ -10,7 +10,7 @@ What each lane builds, which of our own engine changes it carries, and its lates
 | Lane | Builds | Our engine changes | Engine commit | Latest release | Qualification |
 | --- | --- | --- | --- | --- | --- |
 | [`glm53-kelchm`](recipes/glm53-kelchm/) | GLM-5.3-Flash: upstream [`TensorFold@a681f00`](https://github.com/ashhart/TensorFold/tree/a681f00387a0c3eb6d24789cd196f10e015fe853) | [50 commits](recipes/glm53-kelchm/recipe.json): 50 not upstream yet | [`9562390d`](https://github.com/kelchm/TensorFold/commit/9562390df916412119ada7d8dab61645dbf6c408) | [`glm53-kelchm-2026.11.29`](recipes/glm53-kelchm/releases/glm53-kelchm-2026.11.29.json) | pending |
-| [`glm53-mia`](recipes/glm53-mia/) | GLM-5.3-Flash: [`GLM-5.3-Flash-1210-DGX-Spark@ccfc2be`](https://github.com/MiaAI-Lab/GLM-5.3-Flash-1210-DGX-Spark/tree/ccfc2be6681f76d3dcd9bc1e83865cccc8ec5a00) on TensorFold `81de26f6` | none | [`2ddf8ee9`](https://github.com/kelchm/TensorFold/commit/2ddf8ee96198fc3309a8f1d02faf6c674b998cef) | [`glm53-mia-2026.12.18`](recipes/glm53-mia/releases/glm53-mia-2026.12.18.json) | pending |
+| [`glm53-mia`](recipes/glm53-mia/) | GLM-5.3-Flash: [`GLM-5.3-Flash-1210-DGX-Spark@ccfc2be`](https://github.com/MiaAI-Lab/GLM-5.3-Flash-1210-DGX-Spark/tree/ccfc2be6681f76d3dcd9bc1e83865cccc8ec5a00) on TensorFold `81de26f6` | none | [`2ddf8ee9`](https://github.com/kelchm/TensorFold/commit/2ddf8ee96198fc3309a8f1d02faf6c674b998cef) | [`glm53-mia-2026.12.18`](recipes/glm53-mia/releases/glm53-mia-2026.12.18.json) | qualified |
 <!-- status:end -->
 
 Working in this repository, or on a lane's engine branch? Read [AGENTS.md](AGENTS.md): it has the steps for every routine change.

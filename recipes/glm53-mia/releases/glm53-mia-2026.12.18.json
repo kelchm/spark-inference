@@ -35,6 +35,8 @@
   },
   "changes": "Follows Mia's GLM-5.3-Flash-1210-DGX-Spark kit (96 patches on TensorFold 81de26f6: mul1 + native EXL3 dense, TP=2 FP8 tensor-core kernels) instead of the 1104 kit, serves Mia-AiLab/GLM-5.3-Flash-EXL3-2.5bpw, and bakes the runtime contract (spark.runtime.contract=v1) with TF_TP_LAUNCH_STYLE=legacy and GLM_LEARN_ENABLED=0; --learn-conversations and video input are not supported.",
   "qualification": {
-    "status": "pending"
+    "status": "qualified",
+    "receipt": "https://github.com/kelchm/home-lab/blob/5a78b91fa19f9e2a65e300de65cda5145c897abf/sparks/inference/deployments/glm53-mia-2026.12.18-25bpw-tp2/qualification.json",
+    "date": "2026-12-18"
   }
 }
