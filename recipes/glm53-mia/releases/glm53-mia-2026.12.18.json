@@ -1,0 +1,40 @@
+{
+  "release": "glm53-mia-2026.12.18",
+  "lane": "glm53-mia",
+  "image": "ghcr.io/kelchm/spark-inference/glm53-mia@sha256:b83619e9dc604126a59c4379ceee3a2a470cff1a9555ad41fa8737535c7d4145",
+  "recipe_commit": "779bfef95031899aa0dbddb160a396d0d7e92717",
+  "model": "GLM-5.3-Flash",
+  "engine": {
+    "repository": "kelchm/TensorFold",
+    "branch": "deploy/glm53-mia",
+    "commit": "2ddf8ee96198fc3309a8f1d02faf6c674b998cef",
+    "upstream": "ashhart/TensorFold@81de26f649677aa72ae0034d4af6e010cd947038"
+  },
+  "kit": {
+    "repository": "MiaAI-Lab/GLM-5.3-Flash-1210-DGX-Spark",
+    "revision": "ccfc2be6681f76d3dcd9bc1e83865cccc8ec5a00",
+    "patches": 96,
+    "patches_sha256": "59710a55aa7f362d9e0a816ae0d2250741a5d420a156b93eb7dab10550400e1a"
+  },
+  "carries": [],
+  "build": {
+    "base_image": "nvidia/cuda@sha256:afc92f9727f96346f2912934f11e5a43aa0581aca4a826bd5c8fd4ab6b152bcc",
+    "runtime_image": "nvidia/cuda@sha256:585155539dd4ff2ab653ee59d812aae81a9406a5804596d516c06e3a5719eb26",
+    "zig_version": "0.17.0",
+    "zig_sha256": "9e8d11661d4ae3bd57702a3832781e23ad151dde5798e16a5ccd503f65234ff8",
+    "zig_cpu": "cortex_a725+aes-mte-perfmon+sha2+sha3+sm4-spe",
+    "sm": "121"
+  },
+  "weights": {
+    "repository": "Mia-AiLab/GLM-5.3-Flash-EXL3-2.5bpw",
+    "revision": "f286c77acef9b5bfe7db601b137a4c496afd6bd8"
+  },
+  "drafter": {
+    "repository": "incoai/GLM-5.3-Flash-DFlash2",
+    "revision": "bf582e4eacc1810f76656d1811693ff6c6737d2a"
+  },
+  "changes": "Follows Mia's GLM-5.3-Flash-1210-DGX-Spark kit (96 patches on TensorFold 81de26f6: mul1 + native EXL3 dense, TP=2 FP8 tensor-core kernels) instead of the 1104 kit, serves Mia-AiLab/GLM-5.3-Flash-EXL3-2.5bpw, and bakes the runtime contract (spark.runtime.contract=v1) with TF_TP_LAUNCH_STYLE=legacy and GLM_LEARN_ENABLED=0; --learn-conversations and video input are not supported.",
+  "qualification": {
+    "status": "pending"
+  }
+}
