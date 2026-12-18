@@ -138,8 +138,19 @@ class ContractTest(unittest.TestCase):
         self.assertFalse((pvc / "glm53-prod").exists())
 
     def test_glm53_mia_image_defaults_with_k8s_prod_profile(self):
-        # recipes/glm53-mia bakes TF_TP_LAUNCH_STYLE=legacy and GLM_LEARN_ENABLED=0; home-lab's k8s-prod ConfigMap adds
-        # the rest. Legacy ranks come from env, learn needs no store, and engine knobs pass through untouched.
+        # The image's own ENV defaults, read from recipes/glm53-mia/Dockerfile, plus home-lab's k8s-prod ConfigMap.
+        # Legacy ranks come from env, learn needs no store, and engine knobs pass through untouched.
+        dockerfile = Path(__file__).resolve().parents[1] / "recipes" / "glm53-mia" / "Dockerfile"
+        baked = dict(
+            pair.split("=", 1)
+            for line in dockerfile.read_text().splitlines()
+            if line.startswith("ENV ") and "=" in line
+            for pair in line[4:].split()
+        )
+        self.assertEqual(
+            {k: baked.get(k) for k in ("TF_TP_LAUNCH_STYLE", "GLM_LEARN_ENABLED")},
+            {"TF_TP_LAUNCH_STYLE": "legacy", "GLM_LEARN_ENABLED": "0"},
+        )
         (self.sysfs / "mlx5_2").mkdir()
         hf = self.tmp / "hf"
         model = hf / "hub" / "models--Mia-AiLab--GLM-5.3-Flash-EXL3-2.5bpw"
@@ -156,8 +167,7 @@ class ContractTest(unittest.TestCase):
             "TF_EXTRA_EOS": "<|assistant|>",
         }
         env = {
-            "TF_TP_LAUNCH_STYLE": "legacy",
-            "GLM_LEARN_ENABLED": "0",
+            **baked,
             "LWS_WORKER_INDEX": "0",
             "LWS_GROUP_SIZE": "2",
             "RANK": "0",

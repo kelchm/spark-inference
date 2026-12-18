@@ -202,8 +202,8 @@ RUN shopt -s nullglob \
 COPY runtime/ /opt/spark-inference/runtime/
 ENV PYTHONPATH=/opt/spark-inference
 # This engine's base (TensorFold 81de26f6) predates the --tp/--rank/--master flags and places ranks by TF_GLM_RANK and
-# TF_GLM_WORLD alone, so the entrypoint launches it in legacy style. Its GLM CUDA path has no conversation disk image,
-# so --learn-conversations stays off unless a deployment turns it on (and supplies GLM_LEARN_DIR).
+# TF_GLM_WORLD alone, so the entrypoint launches it in legacy style. Its GLM CUDA path has no conversation disk image
+# to back --learn-conversations, so learning must stay off for this lane: deployments leave GLM_LEARN_ENABLED unset or 0.
 ENV TF_TP_LAUNCH_STYLE=legacy GLM_LEARN_ENABLED=0
 RUN printf '#!/bin/sh\nexec python3 -m runtime.entrypoint "$@"\n' > /usr/local/bin/tensorfold-entrypoint \
  && printf '#!/bin/sh\nexec python3 -m runtime.health "$@"\n' > /usr/local/bin/tensorfold-health \
