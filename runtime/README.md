@@ -1,6 +1,6 @@
 # Shared Container Runtime Contract (`runtime/`)
 
-`runtime/` is a zero-dependency Python stdlib package baked into `recipes/glm53-kelchm` images at `/opt/spark-inference/runtime/` with executable shims at:
+`runtime/` is a zero-dependency Python stdlib package baked into every lane's image (`recipes/glm53-kelchm`, `recipes/glm53-mia`) at `/opt/spark-inference/runtime/` with executable shims at:
 
 - `/usr/local/bin/tensorfold-entrypoint` (`python3 -m runtime.entrypoint`)
 - `/usr/local/bin/tensorfold-health` (`python3 -m runtime.health`)

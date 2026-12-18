@@ -137,6 +137,71 @@ class ContractTest(unittest.TestCase):
         # Rank 1 does not require learn PVC creation on worker node.
         self.assertFalse((pvc / "glm53-prod").exists())
 
+    def test_glm53_mia_image_defaults_with_k8s_prod_profile(self):
+        # The image's own ENV defaults, read from recipes/glm53-mia/Dockerfile, plus home-lab's k8s-prod ConfigMap.
+        # Legacy ranks come from env, learn needs no store, and engine knobs pass through untouched.
+        dockerfile = Path(__file__).resolve().parents[1] / "recipes" / "glm53-mia" / "Dockerfile"
+        baked = dict(
+            pair.split("=", 1)
+            for line in dockerfile.read_text().splitlines()
+            if line.startswith("ENV ") and "=" in line
+            for pair in line[4:].split()
+        )
+        self.assertEqual(
+            {k: baked.get(k) for k in ("TF_TP_LAUNCH_STYLE", "GLM_LEARN_ENABLED")},
+            {"TF_TP_LAUNCH_STYLE": "legacy", "GLM_LEARN_ENABLED": "0"},
+        )
+        (self.sysfs / "mlx5_2").mkdir()
+        hf = self.tmp / "hf"
+        model = hf / "hub" / "models--Mia-AiLab--GLM-5.3-Flash-EXL3-2.5bpw"
+        drafter = hf / "hub" / "models--incoai--GLM-5.3-Flash-DFlash2"
+        model.mkdir(parents=True)
+        drafter.mkdir(parents=True)
+        knobs = {
+            "TENSORFOLD_MEMORY_RESERVE_GIB": "36",
+            "TF_GLM_DENSE_BITS": "8",
+            "TF_GLM_HEAD_BITS": "16",
+            "TF_GLM_ABSORB_MMA": "1",
+            "TF_GLM_L2PF": "1",
+            "TF_GLM_L2PF_SITES": "nfo",
+            "TF_EXTRA_EOS": "<|assistant|>",
+        }
+        env = {
+            **baked,
+            "LWS_WORKER_INDEX": "0",
+            "LWS_GROUP_SIZE": "2",
+            "RANK": "0",
+            "WORLD_SIZE": "2",
+            "FABRIC_MASTER": "198.19.241.11",
+            "MASTER_PORT": "29500",
+            "TF_TP_PORT_OFFSET": "0",
+            "TF_ROCE_HCA": "mlx5_2,mlx5_0",
+            "NCCL_SOCKET_IFNAME": "=enP7s7.30,enP2p1s0f0np0,enp1s0f0np0",
+            "HF_HOME": str(hf),
+            "TF_RUNTIME_INPUTS_DIR": str(self.tmp / "inputs"),
+            "MODEL_PATH": str(model),
+            "DRAFTER": str(drafter),
+            "PROMPT_CACHE_GIB": "10",
+            "PARALLEL": "6",
+            "TF_KV_PAGES": "on",
+            "ALLOW_EXTRA_ARGS": "1",
+            "EXTRA_ARGS": "--api-key-file /run/secrets/tensorfold-api-keys/keys",
+            **knobs,
+        }
+        spec = contract.build_launch_spec(env, sysfs_ib_dir=self.sysfs)
+        self.assertEqual(spec.launch_style, "legacy")
+        for flag in ("--tp", "--rank", "--master", "--master-port", "--learn-conversations", "--learn-dir"):
+            self.assertNotIn(flag, spec.argv)
+        self.assertEqual((spec.env["TF_GLM_RANK"], spec.env["TF_GLM_WORLD"]), ("0", "2"))
+        self.assertEqual(spec.env["NCCL_COMM_ID"], "198.19.241.11:29500")
+        self.assertEqual(spec.rdma.hcas, ("mlx5_2", "mlx5_0"))
+        self.assertEqual(spec.env["TF_ROCE_HCA"], "mlx5_2,mlx5_0")
+        self.assertEqual(spec.env["NCCL_SOCKET_IFNAME"], "=enP7s7.30,enP2p1s0f0np0,enp1s0f0np0")
+        self.assertIn("--prompt-cache-gib 10", " ".join(spec.argv))
+        self.assertEqual(spec.argv[-2:], ("--api-key-file", "/run/secrets/tensorfold-api-keys/keys"))
+        for name, value in knobs.items():
+            self.assertEqual(spec.env[name], value)
+
     def test_rdma_hca_validation_and_exclusions(self):
         self.assertEqual(contract.parse_rdma_hcas("=mlx5_0:1,mlx5_1:1", sysfs_ib_dir=self.sysfs), ("mlx5_0", "mlx5_1"))
         for bad in ("^mlx5_0", "mlx5_0:2", "mlx5_0,mlx5_0", "mlx5_0,mlx5_1,rocep1s0f0", "missing_hca", "bad hca"):

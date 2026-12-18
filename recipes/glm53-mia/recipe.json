@@ -4,14 +4,14 @@
   "engine": {
     "repository": "kelchm/TensorFold",
     "branch": "deploy/glm53-mia",
-    "commit": "e52eb42b52b1e50f3f23a5eae8115bbe80c5e7d9",
-    "upstream": "ashhart/TensorFold@f350cd3ea253a042e205746928271f9d8f71a82d"
+    "commit": "2ddf8ee96198fc3309a8f1d02faf6c674b998cef",
+    "upstream": "ashhart/TensorFold@81de26f649677aa72ae0034d4af6e010cd947038"
   },
   "kit": {
-    "repository": "MiaAI-Lab/GLM-5.3-Flash-DGX-Sparks-1104",
-    "revision": "13f2464ee84ab2b5dabf0bb264d1144b02cf5fb7",
-    "patches": 110,
-    "patches_sha256": "287db8619735278d26139df314ddc01e938f70a09286224e528739772b2829fb"
+    "repository": "MiaAI-Lab/GLM-5.3-Flash-1210-DGX-Spark",
+    "revision": "ccfc2be6681f76d3dcd9bc1e83865cccc8ec5a00",
+    "patches": 96,
+    "patches_sha256": "59710a55aa7f362d9e0a816ae0d2250741a5d420a156b93eb7dab10550400e1a"
   },
   "carries": [],
   "build": {
@@ -23,8 +23,8 @@
     "sm": "121"
   },
   "weights": {
-    "repository": "Mia-AiLab/GLM-5.3-Flash-EXL3-4bpw-TensorFold",
-    "revision": "078455ffe6472f9a52fbc1139f58b9db2881b25c"
+    "repository": "Mia-AiLab/GLM-5.3-Flash-EXL3-2.5bpw",
+    "revision": "f286c77acef9b5bfe7db601b137a4c496afd6bd8"
   },
   "drafter": {
     "repository": "incoai/GLM-5.3-Flash-DFlash2",
