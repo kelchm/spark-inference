@@ -1,0 +1,41 @@
+{
+  "release": "glimmer15-mia-2026.12.21",
+  "lane": "glimmer15-mia",
+  "image": "ghcr.io/kelchm/spark-inference/glimmer15-mia@sha256:28b2a515cb56c842747219435d9ac75be6ad1e0506f3b344ea32855b31e0a3a2",
+  "recipe_commit": "5adebb17333fe04204eda4bb1d955d6180390e84",
+  "model": "Muse-Glimmer-1.5",
+  "engine": {
+    "repository": "kelchm/TensorFold",
+    "branch": "deploy/glimmer15-mia",
+    "commit": "3c452a6144b9df26a58baef7975f7a1faa3cd829",
+    "upstream": "ashhart/TensorFold@7436b454110b83aca95f830a3383b5ad81c149c8"
+  },
+  "kit": {
+    "repository": "MiaAI-Lab/Muse-Glimmer-1.5-DGX-Spark",
+    "revision": "85b03b3de0be1b654b8d3e230f13cfd498602576",
+    "patches": 1,
+    "patches_dir": "zig/patches-upstream",
+    "patches_sha256": "541ea17fae349994e1a88aee621b062490d9ff246a03a142659ad5960d850fb0"
+  },
+  "carries": [],
+  "build": {
+    "base_image": "nvidia/cuda@sha256:afc92f9727f96346f2912934f11e5a43aa0581aca4a826bd5c8fd4ab6b152bcc",
+    "runtime_image": "nvidia/cuda@sha256:585155539dd4ff2ab653ee59d812aae81a9406a5804596d516c06e3a5719eb26",
+    "zig_version": "0.17.0",
+    "zig_sha256": "9e8d11661d4ae3bd57702a3832781e23ad151dde5798e16a5ccd503f65234ff8",
+    "zig_cpu": "cortex_a725+aes-mte-perfmon+sha2+sha3+sm4-spe",
+    "sm": "121"
+  },
+  "weights": {
+    "repository": "meta-models/Muse-Glimmer-1.5-30B-NVFP4",
+    "revision": "10be8b0abc62ea899ac715f7d9ad29517b203604"
+  },
+  "drafter": {
+    "repository": "meta-models/Muse-Glimmer-1.5-30B-NVFP4-assistant",
+    "revision": "29586efd3008f8df8f0c6fd573ec283e3cd85e43"
+  },
+  "changes": "First release: MiaAI-Lab Muse-Glimmer-1.5-30B NVFP4 + DFlash-2 on TensorFold 7436b454 with single-GPU runtime and idle-unload health probes.",
+  "qualification": {
+    "status": "pending"
+  }
+}
