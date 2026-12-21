@@ -311,6 +311,72 @@ def check_worker_state(
     }
 
 
+def _idle_unload_enabled(env: Mapping[str, str] | None) -> bool:
+    """Return True when IDLE_UNLOAD is set to a positive integer number of seconds."""
+    if not env:
+        return False
+    raw = (env.get("IDLE_UNLOAD") or "").strip()
+    return raw.isascii() and raw.isdigit() and int(raw) > 0
+
+
+def _is_idle_unload_candidate(status_code: int, body: Any) -> bool:
+    """True when /health matches TensorFold's parked-stub 503 response (no error field, not switching)."""
+    if status_code != 503 or not isinstance(body, dict):
+        return False
+    if body.get("status") != "unavailable":
+        return False
+    if "error" in body:
+        return False
+    switch = body.get("switch")
+    if isinstance(switch, dict) and switch.get("state") not in (None, "idle", "ready"):
+        return False
+    return True
+
+
+def _validate_models_non_empty(status_code: int, body: Any) -> tuple[bool, dict[str, Any]]:
+    """Verify /v1/models returned HTTP 200 with a non-empty list of model entries."""
+    if status_code != 200 or not isinstance(body, dict):
+        return False, {"ok": False, "http_status": status_code, "reason": f"/v1/models HTTP {status_code}"}
+    data = body.get("data")
+    if not isinstance(data, list) or not data:
+        return False, {"ok": False, "http_status": status_code, "reason": "/v1/models returned no models"}
+    for entry in data:
+        if not isinstance(entry, dict) or not isinstance(entry.get("id"), str) or not entry["id"].strip():
+            return False, {"ok": False, "http_status": status_code, "reason": "/v1/models entry missing id"}
+    return True, {"ok": True, "models_count": len(data)}
+
+
+def _validate_load_parked(status_code: int, body: Any, *, expected_model: str | None = None, expected_lanes: int | None = None) -> tuple[bool, dict[str, Any]]:
+    """Verify /v1/load explicitly confirms the engine is idle-unloaded (parked=true)."""
+    if status_code != 200 or not isinstance(body, dict):
+        return False, {"ok": False, "http_status": status_code, "reason": f"/v1/load HTTP {status_code}"}
+    parked = body.get("parked")
+    if parked is not True:
+        return False, {"ok": False, "http_status": status_code, "parked": parked, "reason": f"/v1/load reported parked={parked!r}"}
+    switch = body.get("switch")
+    if isinstance(switch, dict) and switch.get("state") not in (None, "idle", "ready"):
+        return False, {"ok": False, "http_status": status_code, "parked": True, "reason": f"/v1/load switch state is {switch.get('state')!r}"}
+    model = body.get("model")
+    if expected_model is not None and model is not None and model != expected_model:
+        return False, {
+            "ok": False,
+            "http_status": status_code,
+            "parked": True,
+            "model": model,
+            "reason": f"/v1/load model {model!r} does not match expected {expected_model!r}",
+        }
+    lanes = body.get("lanes")
+    if expected_lanes is not None and lanes is not None and lanes != expected_lanes:
+        return False, {
+            "ok": False,
+            "http_status": status_code,
+            "parked": True,
+            "lanes": lanes,
+            "reason": f"/v1/load lanes {lanes!r} does not match expected {expected_lanes}",
+        }
+    return True, {"ok": True, "parked": True, "model": model, "lanes": lanes}
+
+
 def probe(
     *,
     url: str = "http://127.0.0.1:8888",
@@ -323,6 +389,7 @@ def probe(
     expected_efforts: tuple[str, ...] = (),
     min_pool_tokens: int = 0,
     check_models: bool = False,
+    allow_idle_unload: bool = False,
     startup_log_path: str | None = None,
     state_file: str = DEFAULT_STATE_FILE,
     env: Mapping[str, str] | None = None,
@@ -353,6 +420,65 @@ def probe(
         startup_log=startup_log,
     )
     if not ok:
+        if allow_idle_unload and _is_idle_unload_candidate(code, body):
+            model = body.get("model")
+            if expected_model is not None and model is not None and model != expected_model:
+                detail["model"] = model
+                detail["reason"] = f"model {model!r} does not match expected {expected_model!r}"
+                return False, _redact_obj(detail, env=env, extra_secrets=extra_secrets)
+            lanes = body.get("max_batch_size")
+            if expected_lanes is not None and lanes is not None and lanes != expected_lanes:
+                detail["max_batch_size"] = lanes
+                detail["reason"] = f"max_batch_size {lanes!r} does not match expected {expected_lanes}"
+                return False, _redact_obj(detail, env=env, extra_secrets=extra_secrets)
+            if min_pool_tokens > 0:
+                detail["reason"] = f"server is idle-unloaded; cannot verify min_pool_tokens {min_pool_tokens}"
+                return False, _redact_obj(detail, env=env, extra_secrets=extra_secrets)
+            try:
+                lcode, lbody = _fetch_json(base + "/v1/load", timeout=timeout, api_key=auth_key)
+            except Exception as err:
+                return False, _redact_obj(
+                    {"ok": False, "health": detail, "reason": f"{type(err).__name__}: {err}"},
+                    env=env,
+                    extra_secrets=extra_secrets,
+                )
+            lok, ldetail = _validate_load_parked(
+                lcode,
+                lbody,
+                expected_model=expected_model,
+                expected_lanes=expected_lanes,
+            )
+            detail["load"] = ldetail
+            if not lok:
+                detail["ok"] = False
+                detail["reason"] = ldetail.get("reason", "")
+                return False, _redact_obj(detail, env=env, extra_secrets=extra_secrets)
+            try:
+                mcode, mbody = _fetch_json(base + "/v1/models", timeout=timeout, api_key=auth_key)
+            except Exception as err:
+                return False, _redact_obj(
+                    {"ok": False, "health": detail, "load": ldetail, "reason": f"{type(err).__name__}: {err}"},
+                    env=env,
+                    extra_secrets=extra_secrets,
+                )
+            if expected_model:
+                mok, mdetail = evaluate_models(
+                    mcode,
+                    mbody,
+                    expected_model=expected_model,
+                    expected_context=expected_context,
+                    expected_efforts=expected_efforts,
+                )
+            else:
+                mok, mdetail = _validate_models_non_empty(mcode, mbody)
+            detail["models"] = mdetail
+            detail["sleeping"] = True
+            if mok:
+                detail["ok"] = True
+                detail["reason"] = None
+                return True, _redact_obj(detail, env=env, extra_secrets=extra_secrets)
+            detail["ok"] = False
+            detail["reason"] = mdetail.get("reason", "")
         return False, _redact_obj(detail, env=env, extra_secrets=extra_secrets)
 
     if check_models and expected_model:
@@ -392,12 +518,19 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--efforts", default="", help="comma-separated expected reasoning efforts")
     parser.add_argument("--min-pool-tokens", type=int, default=0)
     parser.add_argument("--check-models", action="store_true")
+    parser.add_argument(
+        "--allow-idle-unload",
+        action=argparse.BooleanOptionalAction,
+        default=None,
+        help="confirm bare 503 unavailable /health via /v1/models without waking (defaults on when IDLE_UNLOAD > 0)",
+    )
     parser.add_argument("--log", default=None, help="optional startup log path for pool capacity checks")
     parser.add_argument("--state-file", default=os.environ.get("TF_RUNTIME_STATE_FILE", DEFAULT_STATE_FILE))
     args = parser.parse_args(argv)
 
     api_key = os.environ.get(args.api_key_env) if args.api_key_env else None
     efforts = tuple(e.strip() for e in args.efforts.split(",") if e.strip())
+    allow_idle = _idle_unload_enabled(os.environ) if args.allow_idle_unload is None else args.allow_idle_unload
     ok, report = probe(
         url=args.url,
         mode=args.mode,
@@ -409,6 +542,7 @@ def main(argv: list[str] | None = None) -> None:
         expected_efforts=efforts,
         min_pool_tokens=args.min_pool_tokens,
         check_models=args.check_models,
+        allow_idle_unload=allow_idle,
         startup_log_path=args.log,
         state_file=args.state_file,
         env=os.environ,

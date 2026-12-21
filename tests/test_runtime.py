@@ -202,6 +202,103 @@ class ContractTest(unittest.TestCase):
         for name, value in knobs.items():
             self.assertEqual(spec.env[name], value)
 
+    def test_glimmer15_mia_single_gpu_image_defaults_and_flags(self):
+        dockerfile = Path(__file__).resolve().parents[1] / "recipes" / "glimmer15-mia" / "Dockerfile"
+        joined = dockerfile.read_text().replace("\\\n", " ")
+        baked = dict(
+            pair.split("=", 1)
+            for line in joined.splitlines()
+            if line.startswith("ENV ") and "=" in line
+            for pair in line[4:].split()
+        )
+        for key, want in (
+            ("WORLD_SIZE", "1"),
+            ("RANK", "0"),
+            ("GLM_LEARN_ENABLED", "0"),
+            ("SERVED_NAME", "Muse-Glimmer-1.5"),
+            ("PARALLEL", "8"),
+            ("MAX_TOKENS", "262144"),
+            ("VISION_MAX_IMAGES", "50"),
+            ("VISION_IMAGE_TOKENS", "65536"),
+            ("VISION_VIDEO_TOKENS", "32768"),
+            ("VISION_MAX_IMAGE_BYTES", "67108864"),
+            ("CHAT_TEMPLATE", "/opt/tensorfold/share/chat_template.jinja"),
+            ("TF_MEMPOOL_WARM_MIB", "0"),
+            ("TF_MG_KV_FP8", "1"),
+            ("TF_MG_BUCKET_SNAP", "1"),
+            ("TF_QMMF_PDL", "1"),
+            ("TF_SSE_PACE", "1"),
+        ):
+            self.assertEqual(baked.get(key), want, key)
+
+        hf = self.tmp / "hf"
+        model = hf / "hub" / "models--meta-models--Muse-Glimmer-1.5-30B-NVFP4"
+        drafter = hf / "hub" / "models--meta-models--Muse-Glimmer-1.5-30B-NVFP4-assistant"
+        template = self.tmp / "chat_template.jinja"
+        key_file = self.tmp / "api-keys"
+        model.mkdir(parents=True)
+        drafter.mkdir(parents=True)
+        template.write_text("{{ messages }}")
+        key_file.write_text("sk-test\n")
+
+        env = {
+            **baked,
+            "HF_HOME": str(hf),
+            "TF_RUNTIME_INPUTS_DIR": str(self.tmp / "inputs"),
+            "MODEL_PATH": str(model),
+            "DRAFTER": str(drafter),
+            "CHAT_TEMPLATE": str(template),
+            "API_KEY_FILE": str(key_file),
+            "PROMPT_CACHE_GIB": "8",
+            "IDLE_UNLOAD": "300",
+        }
+        spec = contract.build_launch_spec(env, sysfs_ib_dir=self.sysfs)
+        self.assertEqual((spec.rank, spec.world), (0, 1))
+        self.assertFalse(spec.rdma.enabled)
+        self.assertEqual(spec.env["TF_ROCE"], "0")
+        self.assertNotIn("--learn-conversations", spec.argv)
+        self.assertIn("--no-update-check", spec.argv)
+        self.assertIn("--vision", spec.argv)
+        for flag, want in (
+            ("--name", "Muse-Glimmer-1.5"),
+            ("--tp", "1"),
+            ("--rank", "0"),
+            ("--vision-max-images", "50"),
+            ("--vision-image-tokens", "65536"),
+            ("--vision-video-tokens", "32768"),
+            ("--vision-max-image-bytes", "67108864"),
+            ("--chat-template", str(template)),
+            ("--drafter", str(drafter)),
+            ("--prompt-cache-gib", "8"),
+            ("--idle-unload", "300"),
+            ("--api-key-file", str(key_file)),
+        ):
+            idx = spec.argv.index(flag)
+            self.assertEqual(spec.argv[idx + 1], want, flag)
+
+        # Single-GPU WORLD_SIZE=1 defaults omitted RANK to 0, while WORLD_SIZE=2 still requires RANK.
+        env_no_rank = {k: v for k, v in env.items() if k != "RANK"}
+        self.assertEqual(contract.build_launch_spec(env_no_rank, sysfs_ib_dir=self.sysfs).rank, 0)
+        with self.assertRaisesRegex(ValueError, "Rank is required"):
+            contract.build_launch_spec(dict(env_no_rank, WORLD_SIZE="2", FABRIC_MASTER="198.19.240.11"), sysfs_ib_dir=self.sysfs)
+
+        # Invalid single-GPU / vision / idle / key-file inputs fail closed.
+        for bad in (
+            {"VISION_IMAGE_TOKENS": "8"},
+            {"VISION_MAX_IMAGE_BYTES": "0"},
+            {"IDLE_UNLOAD": "-1"},
+            {"API_KEY_FILE": "relative/keys"},
+            {"API_KEY_FILE": str(self.tmp / "missing-keys")},
+            {"ALLOW_EXTRA_ARGS": "1", "EXTRA_ARGS": "--api-key-file /other/keys"},
+            {"ALLOW_EXTRA_ARGS": "1", "EXTRA_ARGS": "--idle-unload 60"},
+            {"ALLOW_EXTRA_ARGS": "1", "IDLE_UNLOAD": "", "EXTRA_ARGS": "--idle-unload 60"},
+            {"ALLOW_EXTRA_ARGS": "1", "EXTRA_ARGS": "--vision-image-tokens 128"},
+            {"ALLOW_EXTRA_ARGS": "1", "EXTRA_ARGS": "--vision-max-image-bytes 1024"},
+        ):
+            with self.subTest(bad=bad):
+                with self.assertRaises(ValueError):
+                    contract.build_launch_spec(dict(env, **bad), sysfs_ib_dir=self.sysfs)
+
     def test_rdma_hca_validation_and_exclusions(self):
         self.assertEqual(contract.parse_rdma_hcas("=mlx5_0:1,mlx5_1:1", sysfs_ib_dir=self.sysfs), ("mlx5_0", "mlx5_1"))
         for bad in ("^mlx5_0", "mlx5_0:2", "mlx5_0,mlx5_0", "mlx5_0,mlx5_1,rocep1s0f0", "missing_hca", "bad hca"):
@@ -766,6 +863,13 @@ class EntrypointSupervisionTest(unittest.TestCase):
     def test_rank1_default_flush_grace_exceeds_rank0_shutdown_grace(self):
         self.assertGreater(entrypoint.DEFAULT_RANK1_FLUSH_GRACE_S, entrypoint.DEFAULT_SHUTDOWN_GRACE_S)
 
+    def test_memguard_stop_grace_default_and_override(self):
+        self.assertGreaterEqual(entrypoint.DEFAULT_MEMGUARD_STOP_GRACE_S, 2.0)
+        cfg_default = entrypoint.supervisor_config_from_env({})
+        self.assertEqual(cfg_default.memguard_stop_grace_s, entrypoint.DEFAULT_MEMGUARD_STOP_GRACE_S)
+        cfg_custom = entrypoint.supervisor_config_from_env({"MEMGUARD_STOP_GRACE_SECONDS": "2.5"})
+        self.assertEqual(cfg_custom.memguard_stop_grace_s, 2.5)
+
     def test_rank0_forwards_second_sigterm_to_cut_drain_short(self):
         hits = self.tmp / "hits.txt"
         script = (
@@ -932,6 +1036,188 @@ class HealthProbeTest(unittest.TestCase):
         finally:
             srv.shutdown()
             srv.server_close()
+
+    def test_idle_unload_sleeping_passes_and_broken_fails_closed(self):
+        # 1. Sleeping server: 503 unavailable on /health + /v1/load parked=true + 200 on /v1/models without waking.
+        sleeping_srv, sleeping_url, auths = self._serve({
+            "/health": (503, {"status": "unavailable"}),
+            "/v1/load": (200, {"parked": True, "model": "Muse-Glimmer-1.5", "lanes": 8}),
+            "/v1/models": (200, {"object": "list", "data": [{
+                "id": "Muse-Glimmer-1.5",
+                "context_length": 1048576,
+                "max_model_len": 1048576,
+            }]}),
+        })
+        try:
+            # Strict (GLM default) fails closed on 503 even when /v1/load is parked and /v1/models returns 200.
+            ok_strict, rep_strict = health.probe(url=sleeping_url, mode="ready", expected_model="Muse-Glimmer-1.5")
+            self.assertFalse(ok_strict, rep_strict)
+
+            # With idle-unload enabled, both ready and live succeed and mark sleeping=True.
+            ok_ready, rep_ready = health.probe(
+                url=sleeping_url,
+                mode="ready",
+                api_key="sk-idle-secret-123",
+                expected_model="Muse-Glimmer-1.5",
+                expected_lanes=8,
+                expected_context=1048576,
+                allow_idle_unload=True,
+            )
+            ok_live, rep_live = health.probe(
+                url=sleeping_url,
+                mode="live",
+                api_key="sk-idle-secret-123",
+                allow_idle_unload=True,
+            )
+            self.assertTrue(ok_ready, rep_ready)
+            self.assertTrue(rep_ready.get("sleeping"), rep_ready)
+            self.assertTrue(rep_ready.get("load", {}).get("parked"), rep_ready)
+            self.assertTrue(ok_live, rep_live)
+            self.assertTrue(rep_live.get("sleeping"), rep_live)
+            self.assertIn("Bearer sk-idle-secret-123", auths)
+            self.assertNotIn("sk-idle-secret-123", json.dumps(rep_ready))
+
+            # Model mismatch, lanes mismatch, and min_pool_tokens still fail closed when sleeping.
+            ok_wrong, _ = health.probe(
+                url=sleeping_url, mode="ready", expected_model="Wrong-Model", allow_idle_unload=True
+            )
+            self.assertFalse(ok_wrong)
+            ok_lanes_mismatch, _ = health.probe(
+                url=sleeping_url, mode="ready", expected_model="Muse-Glimmer-1.5", expected_lanes=4, allow_idle_unload=True
+            )
+            self.assertFalse(ok_lanes_mismatch)
+            ok_pool, _ = health.probe(
+                url=sleeping_url,
+                mode="ready",
+                expected_model="Muse-Glimmer-1.5",
+                min_pool_tokens=1024,
+                allow_idle_unload=True,
+            )
+            self.assertFalse(ok_pool)
+        finally:
+            sleeping_srv.shutdown()
+            sleeping_srv.server_close()
+
+        # 2. Critical fail-closed case: bare 503 on /health + 200 on /v1/models, but /v1/load says parked=false.
+        unhealthy_srv, unhealthy_url, _ = self._serve({
+            "/health": (503, {"status": "unavailable"}),
+            "/v1/load": (200, {"parked": False, "model": "Muse-Glimmer-1.5", "lanes": 8}),
+            "/v1/models": (200, {"object": "list", "data": [{"id": "Muse-Glimmer-1.5"}]}),
+        })
+        try:
+            ok_not_parked, rep_not_parked = health.probe(
+                url=unhealthy_url, mode="ready", expected_model="Muse-Glimmer-1.5", allow_idle_unload=True
+            )
+            self.assertFalse(ok_not_parked, rep_not_parked)
+            self.assertIn("parked=False", rep_not_parked.get("reason", ""))
+        finally:
+            unhealthy_srv.shutdown()
+            unhealthy_srv.server_close()
+
+        # 3. Non-boolean parked or unauthorized /v1/load (401) fails closed.
+        for load_resp in ((401, {"error": "unauthorized"}), (200, {"parked": "true"})):
+            srv_bad_load, url_bad_load, _ = self._serve({
+                "/health": (503, {"status": "unavailable"}),
+                "/v1/load": load_resp,
+                "/v1/models": (200, {"object": "list", "data": [{"id": "Muse-Glimmer-1.5"}]}),
+            })
+            try:
+                ok_bad_load, _ = health.probe(
+                    url=url_bad_load, mode="ready", expected_model="Muse-Glimmer-1.5", allow_idle_unload=True
+                )
+                self.assertFalse(ok_bad_load, load_resp)
+            finally:
+                srv_bad_load.shutdown()
+                srv_bad_load.server_close()
+
+        # 4. Broken server: 503 on /health, /v1/load, and /v1/models fails closed.
+        broken_srv, broken_url, _ = self._serve({
+            "/health": (503, {"status": "unavailable"}),
+            "/v1/load": (503, {"status": "unavailable"}),
+            "/v1/models": (503, {"status": "unavailable"}),
+        })
+        try:
+            ok_broken, rep_broken = health.probe(
+                url=broken_url, mode="ready", expected_model="Muse-Glimmer-1.5", allow_idle_unload=True
+            )
+            self.assertFalse(ok_broken, rep_broken)
+        finally:
+            broken_srv.shutdown()
+            broken_srv.server_close()
+
+        # 5. 503 with explicit error field fails closed even if /v1/load is parked and /v1/models returns 200.
+        err_srv, err_url, _ = self._serve({
+            "/health": (503, {"status": "unavailable", "error": "CUDA context lost"}),
+            "/v1/load": (200, {"parked": True, "model": "Muse-Glimmer-1.5", "lanes": 8}),
+            "/v1/models": (200, {"object": "list", "data": [{"id": "Muse-Glimmer-1.5"}]}),
+        })
+        try:
+            ok_err, rep_err = health.probe(
+                url=err_url, mode="ready", expected_model="Muse-Glimmer-1.5", allow_idle_unload=True
+            )
+            self.assertFalse(ok_err, rep_err)
+        finally:
+            err_srv.shutdown()
+            err_srv.server_close()
+
+        # 6a. Active switch state fails closed independently of /v1/load and /v1/models.
+        sw_srv, sw_url, _ = self._serve({
+            "/health": (503, {"status": "unavailable", "switch": {"state": "loading"}}),
+            "/v1/load": (200, {"parked": True, "model": "Muse-Glimmer-1.5", "lanes": 8}),
+            "/v1/models": (200, {"object": "list", "data": [{"id": "Muse-Glimmer-1.5"}]}),
+        })
+        try:
+            ok_sw, _ = health.probe(url=sw_url, mode="ready", allow_idle_unload=True)
+            self.assertFalse(ok_sw)
+        finally:
+            sw_srv.shutdown()
+            sw_srv.server_close()
+
+        # 6b. Empty /v1/models listing fails closed even when /v1/load says parked=true.
+        empty_srv, empty_url, _ = self._serve({
+            "/health": (503, {"status": "unavailable"}),
+            "/v1/load": (200, {"parked": True, "model": "Muse-Glimmer-1.5", "lanes": 8}),
+            "/v1/models": (200, {"object": "list", "data": []}),
+        })
+        try:
+            ok_empty, _ = health.probe(url=empty_url, mode="ready", allow_idle_unload=True)
+            self.assertFalse(ok_empty)
+        finally:
+            empty_srv.shutdown()
+            empty_srv.server_close()
+
+        # 7. Open-mode 503 with mismatched model or max_batch_size fails closed.
+        for bad_health in (
+            {"status": "unavailable", "max_batch_size": 4},
+            {"status": "unavailable", "model": "Wrong-Model"},
+        ):
+            bad_h_srv, bad_h_url, _ = self._serve({
+                "/health": (503, bad_health),
+                "/v1/load": (200, {"parked": True, "model": "Muse-Glimmer-1.5", "lanes": 8}),
+                "/v1/models": (200, {"object": "list", "data": [{"id": "Muse-Glimmer-1.5"}]}),
+            })
+            try:
+                ok_bad_h, _ = health.probe(
+                    url=bad_h_url,
+                    mode="ready",
+                    expected_model="Muse-Glimmer-1.5",
+                    expected_lanes=8,
+                    allow_idle_unload=True,
+                )
+                self.assertFalse(ok_bad_h, bad_health)
+            finally:
+                bad_h_srv.shutdown()
+                bad_h_srv.server_close()
+
+        # 8. Connection refused fails closed even with allow_idle_unload=True.
+        ok_refused, _ = health.probe(url="http://127.0.0.1:1", mode="ready", timeout=0.5, allow_idle_unload=True)
+        self.assertFalse(ok_refused)
+
+        # 9. Env auto-enable helper requires a positive ASCII integer.
+        self.assertTrue(health._idle_unload_enabled({"IDLE_UNLOAD": "300"}))
+        for raw in ("", "0", "-5", "abc", "12.3"):
+            self.assertFalse(health._idle_unload_enabled({"IDLE_UNLOAD": raw}), raw)
+        self.assertFalse(health._idle_unload_enabled(None))
 
     def test_keyed_minimal_health_and_worker_state_probe(self):
         ok, rep = health.evaluate_health(200, {"status": "ok"}, expected_model="GLM-5.3-Flash", expected_lanes=4)

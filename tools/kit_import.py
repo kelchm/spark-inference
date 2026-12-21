@@ -16,7 +16,7 @@ import email
 import email.policy
 import hashlib
 import os
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 import re
 import subprocess
 import tempfile
@@ -106,10 +106,25 @@ def reference_tree(repo, base, patches):
             run('git', 'worktree', 'remove', '--force', work, cwd=repo)
 
 
+def normalize_patches_dir(raw):
+    """Normalize and validate a relative kit patches directory path."""
+    cleaned = raw.strip()
+    path = PurePosixPath(cleaned)
+    if not cleaned or path.is_absolute() or '..' in path.parts or path.as_posix() == '.':
+        raise SystemExit(f'--patches-dir must be a clean relative path, got {raw!r}')
+    return path.as_posix()
+
+
+def notice_files(kit):
+    """Return notice files present in `kit` (accepting NOTICE alongside NOTICE.md)."""
+    return [f for f in ('LICENSE', 'NOTICE.md', 'NOTICE', 'CREDITS.md') if (kit / f).is_file()]
+
+
 def import_series(repo, args, kit, rev, patches, default_author):
     """Commit the series and its notices on a new branch; returns the commit whose tree is the series alone."""
+    patches_dir = normalize_patches_dir(getattr(args, 'patches_dir', 'patches/engine'))
     run('git', 'switch', '-q', '-c', args.branch, args.base, cwd=repo)
-    origin = f'{args.kit_repo}@{rev} patches/engine'
+    origin = f'{args.kit_repo}@{rev} {patches_dir}'
     misattributed = []
     for patch in patches:
         for declared, made in import_patch(repo, patch, origin, default_author):
@@ -118,7 +133,7 @@ def import_series(repo, args, kit, rev, patches, default_author):
     if misattributed:
         raise SystemExit(f'authorship mismatch: {misattributed}')
     series_head = run('git', 'rev-parse', 'HEAD', cwd=repo, capture=True).strip()
-    files = [f for f in ('LICENSE', 'NOTICE.md', 'CREDITS.md') if (kit / f).is_file()]
+    files = notice_files(kit)
     if files:
         notices = repo / args.notices
         notices.mkdir(parents=True, exist_ok=False)
@@ -127,7 +142,7 @@ def import_series(repo, args, kit, rev, patches, default_author):
         run('git', 'add', '--', args.notices, cwd=repo)
         commit(repo, f'packaging: carry the {args.kit_repo} licence, notice and credits\n\n'
                      f'The preceding commits apply {args.kit_repo} at {rev}\n'
-                     f'(patches/engine, {len(patches)} patches) to TensorFold {args.base}.\n'
+                     f'({patches_dir}, {len(patches)} patches) to TensorFold {args.base}.\n'
                      'The kit asks that its notice and credits accompany modified versions; these are its files verbatim.\n')
     return series_head
 
@@ -137,6 +152,8 @@ def main():
     parser.add_argument('--repo', type=Path, required=True, help='TensorFold checkout, clean, at no branch it may move')
     parser.add_argument('--kit', type=Path, required=True, help='kit checkout at the revision to import')
     parser.add_argument('--kit-repo', required=True, help='owner/name of the kit on GitHub')
+    parser.add_argument('--patches-dir', default='patches/engine',
+                        help='relative directory in the kit containing *.patch files (default: patches/engine)')
     parser.add_argument('--base', required=True, help='engine commit the kit pins')
     parser.add_argument('--branch', required=True)
     parser.add_argument('--notices', required=True, help='directory in the engine tree for the kit notices')
@@ -152,7 +169,11 @@ def main():
     rev = run('git', 'rev-parse', 'HEAD', cwd=kit, capture=True).strip()
     KIT_DATE = run('git', 'log', '-1', '--format=%cI', cwd=kit, capture=True).strip()
     name, email_ = re.fullmatch(r'(.*?) <(.*)>', args.default_author).groups()
-    patches = sorted((kit / 'patches/engine').glob('*.patch'))
+    patches_dir = normalize_patches_dir(args.patches_dir)
+    args.patches_dir = patches_dir
+    patches = sorted((kit / patches_dir).glob('*.patch'))
+    if not patches:
+        raise SystemExit(f'no *.patch files found in {kit / patches_dir}')
     series = series_sha256(patches)
     if args.series_sha256 and series != args.series_sha256:
         raise SystemExit(f'patch series digest {series} is not the expected {args.series_sha256}')
