@@ -38,6 +38,7 @@ PROTECTED_EXTRA_FLAGS = frozenset({
     "--learn-dir", "--learn-conversations",
     "--prompt-cache-disk", "--prompt-cache-disk-gib", "--prompt-cache-dir",
     "--port",
+    "--idle-unload", "--vision-image-tokens", "--vision-max-image-bytes",
 })
 
 
@@ -81,6 +82,7 @@ class MountContract:
     learn_gib: int | None
     learn_min_free_gib: int | None
     learn_daily_gib: int | None
+    api_key_file: Path | None = None
 
 
 @dataclass(frozen=True)
@@ -347,6 +349,13 @@ def _validate_mounts(
         if default_template.is_file():
             chat_template = default_template
 
+    api_key_file_raw = (env.get("API_KEY_FILE") or "").strip()
+    api_key_file: Path | None = None
+    if api_key_file_raw:
+        api_key_file = _validate_abs_clean_path(api_key_file_raw, "API_KEY_FILE")
+        if verify_mounts and not api_key_file.is_file():
+            raise ValueError(f"API_KEY_FILE does not exist: {api_key_file}")
+
     learn_enabled = _bool_env(env, "GLM_LEARN_ENABLED", True)
     learn_root_raw = (env.get("GLM_LEARN_ROOT") or "").strip()
     learn_root = _validate_abs_clean_path(learn_root_raw, "GLM_LEARN_ROOT") if learn_root_raw else None
@@ -430,6 +439,7 @@ def _validate_mounts(
         learn_gib=learn_gib,
         learn_min_free_gib=learn_min_free_gib,
         learn_daily_gib=learn_daily_gib,
+        api_key_file=api_key_file,
     )
 
 
@@ -496,7 +506,10 @@ def build_launch_spec(
 
     _, rank_raw = _first_set(env, "RANK", "LWS_WORKER_INDEX", "TF_GLM_RANK")
     if rank_raw is None:
-        raise ValueError("Rank is required (set RANK, LWS_WORKER_INDEX, or TF_GLM_RANK)")
+        if world == 1:
+            rank_raw = "0"
+        else:
+            raise ValueError("Rank is required (set RANK, LWS_WORKER_INDEX, or TF_GLM_RANK)")
     rank = _int_env({"RANK": rank_raw}, "RANK", 0, minimum=0, maximum=world - 1)
 
     launch_style = (env.get("TF_TP_LAUNCH_STYLE") or "flags").strip().lower()
@@ -541,6 +554,18 @@ def build_launch_spec(
     top_k = _int_env(env, "TOP_K", 20, minimum=0, maximum=1000)
     vision_enabled = _bool_env(env, "VISION_ENABLED", True)
     vision_max_images = _int_env(env, "VISION_MAX_IMAGES", 50, minimum=1, maximum=500)
+    vision_image_tokens_raw = (env.get("VISION_IMAGE_TOKENS") or "").strip()
+    vision_image_tokens = (
+        _int_env(
+            {"VISION_IMAGE_TOKENS": vision_image_tokens_raw},
+            "VISION_IMAGE_TOKENS",
+            16,
+            minimum=16,
+            maximum=262_144,
+        )
+        if vision_image_tokens_raw
+        else None
+    )
     vision_video_tokens_raw = (env.get("VISION_VIDEO_TOKENS") or "").strip()
     vision_video_tokens = (
         _int_env(
@@ -553,6 +578,19 @@ def build_launch_spec(
         if vision_video_tokens_raw
         else None
     )
+    vision_max_image_bytes_raw = (env.get("VISION_MAX_IMAGE_BYTES") or "").strip()
+    vision_max_image_bytes = (
+        _int_env(
+            {"VISION_MAX_IMAGE_BYTES": vision_max_image_bytes_raw},
+            "VISION_MAX_IMAGE_BYTES",
+            10_485_760,
+            minimum=1,
+            maximum=67_108_864,
+        )
+        if vision_max_image_bytes_raw
+        else None
+    )
+    idle_unload = _int_env(env, "IDLE_UNLOAD", 0, minimum=0, maximum=86_400)
     thinking_enabled = _bool_env(env, "THINKING_ENABLED", True)
     dashboard_enabled = _bool_env(env, "DASHBOARD_ENABLED", True)
 
@@ -606,6 +644,8 @@ def build_launch_spec(
             flag = token.split("=", 1)[0]
             if flag in PROTECTED_EXTRA_FLAGS:
                 raise ValueError(f"EXTRA_ARGS cannot override contract-managed flag {flag!r}")
+            if flag == "--api-key-file" and mounts.api_key_file is not None:
+                raise ValueError("EXTRA_ARGS cannot pass --api-key-file when API_KEY_FILE is set")
 
     # Populate normalized child environment.
     out_env["HF_HOME"] = str(mounts.hf_home)
@@ -689,10 +729,18 @@ def build_launch_spec(
         argv.append("--dashboard")
     if vision_enabled:
         argv += ["--vision", "--vision-max-images", str(vision_max_images)]
+        if vision_image_tokens is not None:
+            argv += ["--vision-image-tokens", str(vision_image_tokens)]
         if vision_video_tokens is not None:
             argv += ["--vision-video-tokens", str(vision_video_tokens)]
+        if vision_max_image_bytes is not None:
+            argv += ["--vision-max-image-bytes", str(vision_max_image_bytes)]
     if mounts.chat_template is not None:
         argv += ["--chat-template", str(mounts.chat_template)]
+    if mounts.api_key_file is not None:
+        argv += ["--api-key-file", str(mounts.api_key_file)]
+    if idle_unload > 0:
+        argv += ["--idle-unload", str(idle_unload)]
     if mounts.drafter is not None:
         argv += ["--drafter", mounts.drafter, "--drafter-bits", str(drafter_bits)]
     else:
