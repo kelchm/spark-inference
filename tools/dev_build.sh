@@ -1,13 +1,14 @@
 #!/usr/bin/env bash
-# Development image of one lane from a pushed engine commit, built on this workstation with the lane's Dockerfile and
-# recipe pins (base images, toolchain, kit identity). Loaded into the local Docker only, never pushed to a registry:
+# Development image of one lane from a pushed engine commit, built on Spark with the lane's Dockerfile and recipe
+# pins (base images, toolchain, kit identity). Loaded into the current Docker context, never pushed to a registry:
 # published images come only from CI on main (see AGENTS.md). The image is labelled with the lane and a dev- recipe
 # revision, so it cannot pass for a published build.
 #
 #   tools/dev_build.sh <engine-commit> <lane>
 #
 # Environment:
-#   DOCKER_CONTEXT  Docker buildx context (default: colima-tf-build)
+#   BUILDX_BUILDER  Buildx builder (default: spark)
+#   DOCKER_CONTEXT  Docker context to load into (default: current context)
 #   ZIG_JOBS        Parallel Zig build jobs (default: all builder CPUs)
 #   SM              CUDA SM target override (default: recipe .build.sm, e.g. 121 for GB10)
 #   TOOLS           1 to build CUDA dev tools (default: 1); 0 for faster server-only dev builds
@@ -20,9 +21,13 @@ sha=${1:?${usage}}
 lane=${2:?${usage}}
 root=$(cd "$(dirname "$0")/.." && pwd)
 recipe="${root}/recipes/${lane}/recipe.json"
-ctx=${DOCKER_CONTEXT:-colima-tf-build}
 [[ "${sha}" =~ ^[0-9a-f]{40}$ ]] || { echo "engine commit must be a full 40-character SHA" >&2; exit 1; }
 [[ -f "${recipe}" ]] || { echo "no recipe for lane ${lane}: ${recipe}" >&2; exit 1; }
+export BUILDX_BUILDER="${BUILDX_BUILDER:-spark}"
+if ! docker buildx inspect "${BUILDX_BUILDER}" >/dev/null 2>&1; then
+  echo "Cannot inspect Buildx builder '${BUILDX_BUILDER}'. See https://github.com/kelchm/home-lab/blob/main/sparks/README.md#build-worker" >&2
+  exit 1
+fi
 pin() { jq -er "$1" "${recipe}"; }
 kit() { jq -r ".kit.$1 // \"\"" "${recipe}"; }
 repo="https://github.com/$(pin .engine.repository).git"
@@ -76,7 +81,7 @@ if [[ "${tp_nvcc}" == 1 ]]; then
 fi
 
 start=${SECONDS}
-docker --context "${ctx}" buildx build --load \
+docker buildx build --load \
   --file "${root}/recipes/${lane}/Dockerfile" \
   --build-arg BASE_IMAGE="$(pin .build.base_image)" \
   --build-arg RUNTIME_IMAGE="$(pin .build.runtime_image)" \
@@ -96,4 +101,4 @@ docker --context "${ctx}" buildx build --load \
   ${extra_flags[@]+"${extra_flags[@]}"} \
   --tag "${tag}" \
   "${root}"
-echo "built ${tag} (${lane}) in $((SECONDS - start)) s: $(docker --context "${ctx}" image inspect --format '{{.Id}}' "${tag}")"
+echo "built ${tag} (${lane}) in $((SECONDS - start)) s: $(docker image inspect --format '{{.Id}}' "${tag}")"
