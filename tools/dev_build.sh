@@ -24,8 +24,8 @@ recipe="${root}/recipes/${lane}/recipe.json"
 [[ "${sha}" =~ ^[0-9a-f]{40}$ ]] || { echo "engine commit must be a full 40-character SHA" >&2; exit 1; }
 [[ -f "${recipe}" ]] || { echo "no recipe for lane ${lane}: ${recipe}" >&2; exit 1; }
 export BUILDX_BUILDER="${BUILDX_BUILDER:-spark}"
-if ! docker buildx inspect "${BUILDX_BUILDER}" >/dev/null 2>&1; then
-  echo "Cannot inspect Buildx builder '${BUILDX_BUILDER}'. See https://github.com/kelchm/home-lab/blob/main/sparks/README.md#build-worker" >&2
+if ! docker buildx inspect --bootstrap "${BUILDX_BUILDER}" >/dev/null 2>&1; then
+  echo "Cannot initialize Buildx builder '${BUILDX_BUILDER}'. For Spark, check KUBECONFIG and see https://github.com/kelchm/home-lab/blob/main/sparks/README.md#build-worker" >&2
   exit 1
 fi
 pin() { jq -er "$1" "${recipe}"; }
