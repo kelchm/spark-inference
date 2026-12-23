@@ -53,6 +53,8 @@
   },
   "changes": "Overlapping requests could crash or return wrong text because a shared decode round went past the 64 rows Muse Glimmer supports; rounds now stay within 64.",
   "qualification": {
-    "status": "pending"
+    "status": "qualified",
+    "receipt": "https://github.com/kelchm/home-lab/blob/01ea4e598ab50118f369c59f6edf33381e83eb8e/sparks/inference/deployments/glimmer15-mia-2026.12.23-512k/README.md",
+    "date": "2026-12-23"
   }
 }
