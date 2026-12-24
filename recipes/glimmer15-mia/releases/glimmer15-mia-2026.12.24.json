@@ -58,6 +58,8 @@
   },
   "changes": "Each conversation state saved to disk on eviction leaked 8 MiB of host memory until restart; the save now frees it.",
   "qualification": {
-    "status": "pending"
+    "status": "qualified",
+    "receipt": "https://github.com/kelchm/home-lab/blob/283932cf6e869cff822bf9fd6af004eb3ecff048/sparks/inference/deployments/glimmer15-mia-2026.12.24-512k/README.md",
+    "date": "2026-12-24"
   }
 }
