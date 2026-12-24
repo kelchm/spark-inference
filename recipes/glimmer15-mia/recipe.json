@@ -4,7 +4,7 @@
   "engine": {
     "repository": "kelchm/TensorFold",
     "branch": "deploy/glimmer15-mia",
-    "commit": "4c0a92e9bbf4a8bb1767afe83d8a319c9b9e8427",
+    "commit": "7e6f0c1ab509b2be32f2c524eb4eafb2e46f9096",
     "upstream": "ashhart/TensorFold@7436b454110b83aca95f830a3383b5ad81c149c8"
   },
   "kit": {
@@ -29,7 +29,12 @@
       ]
     },
     {
-      "subject": "lanes: draft hints stay within a shared round's rows"
+      "subject": "lanes: draft hints stay within a shared round's rows",
+      "upstream": "ashhart/TensorFold#11568"
+    },
+    {
+      "subject": "rows: an eviction save's job owns its handoff chunks",
+      "upstream": "ashhart/TensorFold#11607"
     }
   ],
   "build": {
